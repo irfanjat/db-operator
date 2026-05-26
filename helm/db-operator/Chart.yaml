@@ -1,0 +1,22 @@
+apiVersion: v2
+name: db-operator
+description: A Kubernetes operator for managing PostgreSQL clusters with automated S3 backups, monitoring, and GitOps support.
+
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+
+keywords:
+  - postgresql
+  - operator
+  - database
+  - kubernetes
+  - gitops
+
+home: https://github.com/irfanjat/db-operator
+sources:
+  - https://github.com/irfanjat/db-operator
+
+maintainers:
+  - name: Irfan Ali
+    email: irfanali.cloud@gmail.com

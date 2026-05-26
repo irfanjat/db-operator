@@ -1,0 +1,46 @@
+# Number of operator replicas (standby replicas wait for leader election).
+replicaCount: 1
+
+# Operator image configuration.
+image:
+  repository: irfanjat/db-operator
+  tag: latest
+  pullPolicy: Always
+
+# Namespace for operator resources.
+namespace: db-operator-system
+
+# Service account configuration.
+serviceAccount:
+  create: true
+  name: db-operator
+
+# Leader election configuration.
+leaderElection:
+  enabled: true
+  resourceName: db-operator.irfanali.dev
+
+# Resource requests and limits for the operator container.
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# Ports for metrics and health probes.
+ports:
+  metrics: 8080
+  health: 8081
+
+# Additional environment variables for the operator.
+extraEnv: []
+
+# Install CRDs alongside the operator.
+installCRDs: true
+
+# Node selector, tolerations, affinity for the operator pod.
+nodeSelector: {}
+tolerations: []
+affinity: {}

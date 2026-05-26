@@ -1,0 +1,47 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: db-operator-alerts
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: db-operator
+    app.kubernetes.io/component: alerts
+spec:
+  groups:
+    - name: db-operator
+      rules:
+        - alert: PostgresClusterNotRunning
+          expr: db_operator_postgres_cluster_ready_instances < db_operator_postgres_cluster_instances
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "PostgresCluster {{ $labels.name }} is not fully running"
+            description: "PostgresCluster {{ $labels.name }} in namespace {{ $labels.namespace }} has {{ $value }} ready instances (expected full health)."
+
+        - alert: PostgresClusterHighReconcileErrors
+          expr: rate(db_operator_reconcile_errors_total[5m]) > 0.1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High reconciliation error rate for db-operator"
+            description: "db-operator is experiencing {{ $value }} reconciliation errors per second."
+
+        - alert: PostgresClusterReconcileSlow
+          expr: histogram_quantile(0.95, rate(db_operator_reconcile_duration_seconds_bucket[5m])) > 10
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Slow reconciliation detected"
+            description: "P95 reconciliation duration is {{ $value }} seconds (threshold: 10s)."
+
+        - alert: PostgresClusterStorageLow
+          expr: db_operator_postgres_cluster_storage_bytes{phase="Running"} < 1e9
+          for: 5m
+          labels:
+            severity: info
+          annotations:
+            summary: "Low storage allocation for PostgresCluster {{ $labels.name }}"
+            description: "PostgresCluster {{ $labels.name }} has less than 1Gi of storage allocated."

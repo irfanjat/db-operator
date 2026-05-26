@@ -1,0 +1,111 @@
+{
+  "__inputs": [],
+  "__requires": [],
+  "title": "DB Operator Dashboard",
+  "uid": "db-operator",
+  "version": 1,
+  "timezone": "browser",
+  "schemaVersion": 38,
+  "refresh": "30s",
+  "panels": [
+    {
+      "title": "PostgreSQL Clusters by Phase",
+      "type": "stat",
+      "gridPos": {"h": 8, "w": 6, "x": 0, "y": 0},
+      "targets": [
+        {
+          "expr": "sum(db_operator_postgres_clusters_total) by (phase)",
+          "legendFormat": "{{ phase }}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {"color": "green", "value": null}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "Total Clusters",
+      "type": "gauge",
+      "gridPos": {"h": 8, "w": 4, "x": 6, "y": 0},
+      "targets": [
+        {
+          "expr": "count(db_operator_postgres_cluster_instances)",
+          "legendFormat": "Clusters"
+        }
+      ]
+    },
+    {
+      "title": "Ready Instances per Cluster",
+      "type": "bargauge",
+      "gridPos": {"h": 8, "w": 14, "x": 10, "y": 0},
+      "targets": [
+        {
+          "expr": "db_operator_postgres_cluster_ready_instances",
+          "legendFormat": "{{ name }}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0
+        }
+      }
+    },
+    {
+      "title": "Reconciliation Errors",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "targets": [
+        {
+          "expr": "rate(db_operator_reconcile_errors_total[5m])",
+          "legendFormat": "errors/s"
+        }
+      ]
+    },
+    {
+      "title": "Reconciliation Duration (P95)",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, rate(db_operator_reconcile_duration_seconds_bucket[5m]))",
+          "legendFormat": "P95"
+        }
+      ]
+    },
+    {
+      "title": "Storage per Cluster",
+      "type": "bargauge",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+      "targets": [
+        {
+          "expr": "db_operator_postgres_cluster_storage_bytes",
+          "legendFormat": "{{ name }}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "decimals": 2
+        }
+      }
+    },
+    {
+      "title": "Instances per Cluster",
+      "type": "bargauge",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+      "targets": [
+        {
+          "expr": "db_operator_postgres_cluster_instances",
+          "legendFormat": "{{ name }}"
+        }
+      ]
+    }
+  ]
+}

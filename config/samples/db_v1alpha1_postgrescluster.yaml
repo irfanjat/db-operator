@@ -1,0 +1,29 @@
+apiVersion: db.irfanali.dev/v1alpha1
+kind: PostgresCluster
+metadata:
+  name: my-postgres
+  namespace: default
+spec:
+  version: "16"
+  instances: 1
+  storage:
+    size: 10Gi
+    storageClass: standard-immediate
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  backup:
+    enabled: true
+    schedule: "0 2 * * *"
+    s3Bucket: my-backup-bucket
+    s3Region: us-east-1
+    retentionDays: 30
+  monitoring:
+    enabled: true
+  pgConfig:
+    max_connections: "200"
+    shared_buffers: "256MB"
