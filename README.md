@@ -8,7 +8,7 @@
 
 Most DevOps candidates demonstrate Terraform + CI/CD + Kubernetes — standard skills that blend together. This project proves you understand the **Kubernetes control plane** itself by building a custom controller that extends the Kubernetes API.
 
-### What makes it impressive
+### What makes it impressive!
 
 - **Go + controller-runtime** — production-grade operator framework used by the CNCF ecosystem
 - **Custom CRDs** — extends Kubernetes API with custom resource types and reconciliation
