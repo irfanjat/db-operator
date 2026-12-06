@@ -2,7 +2,9 @@ package controllers
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
+	"math/big"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -116,6 +118,11 @@ func (r *PostgresClusterReconciler) reconcileSecret(ctx context.Context, pg *dbv
 		return nil
 	}
 
+	password, err := generatePassword(24)
+	if err != nil {
+		return fmt.Errorf("generate database password: %w", err)
+	}
+
 	secret = &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      secretName,
@@ -124,11 +131,13 @@ func (r *PostgresClusterReconciler) reconcileSecret(ctx context.Context, pg *dbv
 		},
 		StringData: map[string]string{
 			"postgres-user":     "pgadmin",
-			"postgres-password": generatePassword(24),
+			"postgres-password": password,
 			"postgres-database": "appdb",
 		},
 	}
-	controllerutil.SetControllerReference(pg, secret, r.Scheme)
+	if err := controllerutil.SetControllerReference(pg, secret, r.Scheme); err != nil {
+		return fmt.Errorf("set secret owner reference: %w", err)
+	}
 	return r.Create(ctx, secret)
 }
 
@@ -151,7 +160,9 @@ func (r *PostgresClusterReconciler) reconcileService(ctx context.Context, pg *db
 			ClusterIP: "",
 		},
 	}
-	controllerutil.SetControllerReference(pg, svc, r.Scheme)
+	if err := controllerutil.SetControllerReference(pg, svc, r.Scheme); err != nil {
+		return fmt.Errorf("set service owner reference: %w", err)
+	}
 
 	existing := &corev1.Service{}
 	if err := r.Get(ctx, types.NamespacedName{Name: pg.Name, Namespace: pg.Namespace}, existing); err != nil {
@@ -172,9 +183,9 @@ func (r *PostgresClusterReconciler) reconcileStatefulSet(ctx context.Context, pg
 	podLabels := labelsForPostgres(pg)
 
 	containers := []corev1.Container{{
-		Name:      "postgres",
-		Image:     fmt.Sprintf("%s:%s", defaultPGImage, pg.Spec.Version),
-		Ports:     []corev1.ContainerPort{{ContainerPort: defaultPGPort, Name: "postgres"}},
+		Name:  "postgres",
+		Image: fmt.Sprintf("%s:%s", defaultPGImage, pg.Spec.Version),
+		Ports: []corev1.ContainerPort{{ContainerPort: defaultPGPort, Name: "postgres"}},
 		EnvFrom: []corev1.EnvFromSource{{
 			SecretRef: &corev1.SecretEnvSource{
 				LocalObjectReference: corev1.LocalObjectReference{
@@ -186,19 +197,19 @@ func (r *PostgresClusterReconciler) reconcileStatefulSet(ctx context.Context, pg
 			{Name: "POSTGRES_USER", ValueFrom: &corev1.EnvVarSource{
 				SecretKeyRef: &corev1.SecretKeySelector{
 					LocalObjectReference: corev1.LocalObjectReference{Name: fmt.Sprintf("%s-credentials", pg.Name)},
-					Key: "postgres-user",
+					Key:                  "postgres-user",
 				},
 			}},
 			{Name: "POSTGRES_PASSWORD", ValueFrom: &corev1.EnvVarSource{
 				SecretKeyRef: &corev1.SecretKeySelector{
 					LocalObjectReference: corev1.LocalObjectReference{Name: fmt.Sprintf("%s-credentials", pg.Name)},
-					Key: "postgres-password",
+					Key:                  "postgres-password",
 				},
 			}},
 			{Name: "POSTGRES_DB", ValueFrom: &corev1.EnvVarSource{
 				SecretKeyRef: &corev1.SecretKeySelector{
 					LocalObjectReference: corev1.LocalObjectReference{Name: fmt.Sprintf("%s-credentials", pg.Name)},
-					Key: "postgres-database",
+					Key:                  "postgres-database",
 				},
 			}},
 			{Name: "PGDATA", Value: "/var/lib/postgresql/data/pgdata"},
@@ -226,9 +237,9 @@ func (r *PostgresClusterReconciler) reconcileStatefulSet(ctx context.Context, pg
 
 	if pg.Spec.Monitoring != nil && pg.Spec.Monitoring.Enabled {
 		containers = append(containers, corev1.Container{
-			Name:      "exporter",
-			Image:     exporterImage,
-			Ports:     []corev1.ContainerPort{{ContainerPort: 9187, Name: "metrics"}},
+			Name:  "exporter",
+			Image: exporterImage,
+			Ports: []corev1.ContainerPort{{ContainerPort: 9187, Name: "metrics"}},
 			Env: []corev1.EnvVar{
 				{Name: "DATA_SOURCE_NAME", Value: fmt.Sprintf(
 					"postgresql://pgadmin:$(POSTGRES_PASSWORD)@localhost:%d/appdb?sslmode=disable",
@@ -253,8 +264,8 @@ func (r *PostgresClusterReconciler) reconcileStatefulSet(ctx context.Context, pg
 			Labels:    podLabels,
 		},
 		Spec: appsv1.StatefulSetSpec{
-			Replicas: &replicas,
-			Selector: &metav1.LabelSelector{MatchLabels: podLabels},
+			Replicas:    &replicas,
+			Selector:    &metav1.LabelSelector{MatchLabels: podLabels},
 			ServiceName: pg.Name,
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: podLabels},
@@ -284,7 +295,9 @@ func (r *PostgresClusterReconciler) reconcileStatefulSet(ctx context.Context, pg
 			}},
 		},
 	}
-	controllerutil.SetControllerReference(pg, sts, r.Scheme)
+	if err := controllerutil.SetControllerReference(pg, sts, r.Scheme); err != nil {
+		return fmt.Errorf("set statefulset owner reference: %w", err)
+	}
 
 	existing := &appsv1.StatefulSet{}
 	if err := r.Get(ctx, types.NamespacedName{Name: pg.Name, Namespace: pg.Namespace}, existing); err != nil {
@@ -342,7 +355,9 @@ func (r *PostgresClusterReconciler) reconcileBackupCronJob(ctx context.Context, 
 			},
 		},
 	}
-	controllerutil.SetControllerReference(pg, cj, r.Scheme)
+	if err := controllerutil.SetControllerReference(pg, cj, r.Scheme); err != nil {
+		return fmt.Errorf("set backup cronjob owner reference: %w", err)
+	}
 
 	existing := &batchv1.CronJob{}
 	if err := r.Get(ctx, types.NamespacedName{Name: cj.Name, Namespace: pg.Namespace}, existing); err != nil {
@@ -384,9 +399,15 @@ func (r *PostgresClusterReconciler) cleanup(ctx context.Context, pg *dbv1alpha1.
 	propagation := metav1.DeletePropagationForeground
 	deleteOpts := &client.DeleteOptions{PropagationPolicy: &propagation}
 
-	r.Delete(ctx, &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: pg.Name, Namespace: pg.Namespace}}, deleteOpts)
-	r.Delete(ctx, &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: pg.Name, Namespace: pg.Namespace}}, deleteOpts)
-	r.Delete(ctx, &batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("%s-backup", pg.Name), Namespace: pg.Namespace}}, deleteOpts)
+	if err := r.Delete(ctx, &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: pg.Name, Namespace: pg.Namespace}}, deleteOpts); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("delete statefulset: %w", err)
+	}
+	if err := r.Delete(ctx, &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: pg.Name, Namespace: pg.Namespace}}, deleteOpts); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("delete service: %w", err)
+	}
+	if err := r.Delete(ctx, &batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("%s-backup", pg.Name), Namespace: pg.Namespace}}, deleteOpts); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("delete backup cronjob: %w", err)
+	}
 
 	return nil
 }
@@ -407,12 +428,16 @@ func storageClassPtr(sc string) *string {
 	return &sc
 }
 
-func generatePassword(length int) string {
+func generatePassword(length int) (string, error) {
 	const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*"
 	b := make([]byte, length)
+	maxIndex := big.NewInt(int64(len(chars)))
 	for i := range b {
-		b[i] = chars[time.Now().UnixNano()%int64(len(chars))]
-		time.Sleep(1)
+		n, err := rand.Int(rand.Reader, maxIndex)
+		if err != nil {
+			return "", err
+		}
+		b[i] = chars[n.Int64()]
 	}
-	return string(b)
+	return string(b), nil
 }

@@ -4,9 +4,9 @@ RUN apk add --no-cache git ca-certificates
 
 WORKDIR /workspace
 
-COPY go.mod ./
-ENV GONOSUMCHECK=* GONOSUMDB=* GOFLAGS=-mod=mod
-RUN go mod download 2>&1 || true
+COPY go.mod go.sum ./
+ENV GOFLAGS=-mod=readonly
+RUN go mod download
 
 COPY api/ api/
 COPY controllers/ controllers/
