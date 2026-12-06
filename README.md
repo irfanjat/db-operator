@@ -1,95 +1,113 @@
-# DB Operator 🗄️
+# DB Operator
 
-**A Kubernetes operator for PostgreSQL cluster management with automated S3 backups, Prometheus monitoring, and GitOps deployment.**
+A Kubernetes operator that manages PostgreSQL clusters through a `PostgresCluster` custom resource, with optional Prometheus exporter sidecars, S3 backup CronJobs, Helm packaging, and ArgoCD manifests.
 
 [![CI Pipeline](https://github.com/irfanjat/db-operator/actions/workflows/ci.yaml/badge.svg)](https://github.com/irfanjat/db-operator/actions)
 
-## Why This Project?
+## Overview
 
-Most DevOps candidates demonstrate Terraform + CI/CD + Kubernetes — standard skills that blend together. This project proves you understand the **Kubernetes control plane** itself by building a custom controller that extends the Kubernetes API.
+DB Operator extends the Kubernetes API with the `db.irfanali.dev/v1alpha1` `PostgresCluster` resource. The controller reconciles each resource into:
 
-### What makes it impressive!
+- a credentials `Secret` with a generated password
+- a `Service` for PostgreSQL
+- a `StatefulSet` with a persistent volume claim template
+- an optional `postgres-exporter` sidecar for monitoring
+- an optional backup `CronJob` that runs `pg_dump` and uploads to S3
+- status fields for ready instances, phase, and service endpoint
+- finalizer-based cleanup of owned resources
 
-- **Go + controller-runtime** — production-grade operator framework used by the CNCF ecosystem
-- **Custom CRDs** — extends Kubernetes API with custom resource types and reconciliation
-- **Stateful workload management** — StatefulSets, PersistentVolumeClaims, Services, Secrets
-- **S3 backup integration** — automated database backups with retention policy
-- **Prometheus metrics** — custom metrics and alerting rules for operational visibility
-- **GitOps ready** — Helm chart + ArgoCD application manifests
-- **Full CI/CD** — lint, test, build, Docker push, Trivy security scan
+**Current status:** the CRD, controller, Helm chart, monitoring manifests, and CI pipeline are present. The project is a working reference implementation, not a production HA database platform. Backups require AWS credentials supplied to the backup pod (for example IRSA), and `retentionDays` is accepted by the API but not yet enforced by the controller. Custom metric definitions exist in `internal/metrics`, but they are not imported or updated by the reconciler. The repository currently has no Go test files, so `go test ./...` compiles packages without running tests.
 
 ## Architecture
 
+```mermaid
+flowchart TB
+    CR[PostgresCluster CR] --> OP[db-operator manager]
+
+    OP --> SEC[Secret: postgres credentials]
+    OP --> SVC[Service: PostgreSQL]
+    OP --> STS[StatefulSet + PVC template]
+    OP --> STAT[Status: phase, ready instances, endpoint]
+
+    STS --> PG[PostgreSQL pods]
+    STS -. monitoring.enabled .-> EXP[postgres-exporter sidecar]
+    OP -. backup.enabled .-> CJ[Backup CronJob]
+    CJ --> S3[(S3 bucket)]
+
+    OP --> MET[Metrics endpoint :8080]
+    OP --> HEALTH[Health probes :8081]
 ```
-┌─────────────────────────────────────────────────────────┐
-│                    Kubernetes Cluster                    │
-│                                                          │
-│  ┌──────────────┐      ┌───────────────────────────┐    │
-│  │  DB Operator  │      │  PostgresCluster CR       │    │
-│  │  (Deployment) │◄─────│  apiVersion: db.irfanali  │    │
-│  │               │      │  kind: PostgresCluster    │    │
-│  └──────┬───────┘      └───────────────────────────┘    │
-│         │                                                 │
-│         │ reconciles                                      │
-│         ▼                                                 │
-│  ┌─────────────────────────────────────────────┐         │
-│  │              PostgreSQL Cluster              │         │
-│  │                                               │         │
-│  │  ┌──────────┐  ┌──────────┐  ┌──────────┐   │         │
-│  │  │  PG Pod   │  │  PG Pod   │  │  PG Pod   │   │         │
-│  │  │  +metrics │  │  +metrics │  │  +metrics │   │         │
-│  │  └─────┬────┘  └─────┬────┘  └─────┬────┘   │         │
-│  │        │              │              │        │         │
-│  │  ┌─────┴──────────────┴──────────────┴────┐   │         │
-│  │  │          StatefulSet + PVC             │   │         │
-│  │  └────────────────────────────────────────┘   │         │
-│  └─────────────────────────────────────────────┘         │
-│         │                                                 │
-│         ▼                                                 │
-│  ┌──────────────────────────────────────┐                │
-│  │  Backup CronJob ──► S3 Bucket        │                │
-│  └──────────────────────────────────────┘                │
-└─────────────────────────────────────────────────────────┘
-```
+
+## Tech Stack
+
+- Go 1.23 with `controller-runtime` v0.19
+- Kubernetes 1.31 API libraries and CRD generation markers
+- Helm 3 chart and ArgoCD application manifests
+- PostgreSQL and `postgres-exporter`
+- Prometheus alerting rules and a Grafana dashboard definition
+- GitHub Actions, Docker Buildx, golangci-lint, Trivy
+
+## Prerequisites
+
+- A Kubernetes cluster: kind, minikube, or a managed cluster such as EKS
+- `kubectl`
+- Go 1.23+ for local builds and tests
+- Docker for building the operator image
+- Helm 3 for the Helm install path
+- An S3 bucket and working AWS credentials in the cluster if you enable backups
+- Optional: ArgoCD for GitOps deployment
 
 ## Quick Start
 
-### Prerequisites
-
-- Kubernetes cluster (kind, minikube, or EKS)
-- Helm CLI or kubectl
-- S3 bucket for backups (optional)
-
-### Option 1: Install via kubectl
+### Build and test locally
 
 ```bash
-# 1. Install CRDs
-kubectl apply -f config/crd/
-
-# 2. Create namespace and RBAC
-kubectl create ns db-operator-system
-kubectl apply -f config/rbac/
-
-# 3. Deploy the operator
-kubectl apply -f config/manager/
-
-# 4. Create a PostgreSQL cluster
-kubectl apply -f config/samples/
+make build     # compile bin/manager
+make test      # go test ./...
+make lint      # golangci-lint run ./...
 ```
 
-### Option 2: Install via Helm
+### Deploy to a kind cluster
 
 ```bash
+make kind-deploy
+make sample
+```
+
+`kind-deploy` creates the kind cluster, builds the Docker image, loads it into kind, installs the CRDs, creates the operator namespace, and applies RBAC and the manager deployment.
+
+### Install with kubectl
+
+```bash
+kubectl create namespace db-operator-system
+kubectl apply -f config/crd/
+kubectl apply -f config/rbac/
+kubectl apply -f config/manager/
+```
+
+The manager deployment uses `irfanjat/db-operator:latest`. Build and load or push your own image if that tag is not available in your cluster.
+
+### Install with Helm
+
+The chart does not currently create the CRD, so install it first:
+
+```bash
+kubectl apply -f config/crd/
 helm upgrade --install db-operator ./helm/db-operator
 ```
 
-### Option 3: Install via ArgoCD
+### Install with ArgoCD
+
+Install the CRD before syncing the applications, otherwise the `PostgresCluster` sample may be rejected:
 
 ```bash
+kubectl apply -f config/crd/
 kubectl apply -f deploy/argocd/
 ```
 
 ## Create a PostgreSQL Cluster
+
+Edit the sample before applying it: choose a `storageClass` that exists in your cluster and point `backup.s3Bucket` / `backup.s3Region` at a real bucket if backups are enabled.
 
 ```yaml
 apiVersion: db.irfanali.dev/v1alpha1
@@ -112,20 +130,24 @@ spec:
 
 ```bash
 kubectl apply -f my-cluster.yaml
+kubectl get pgc my-postgres
 ```
 
 Connect to the database:
 
 ```bash
-# Get credentials
-kubectl get secret my-postgres-credentials -o jsonpath="{.data.postgres-password}" | base64 -d
+# Read the generated credentials
+kubectl get secret my-postgres-credentials \
+  -o jsonpath="{.data.postgres-password}" | base64 -d
 
-# Port-forward
-kubectl port-forward statefulset/my-postgres 5432:5432
+# Forward the PostgreSQL service
+kubectl port-forward svc/my-postgres 5432:5432
 
-# Connect
+# Connect with psql
 psql -h localhost -U pgadmin -d appdb
 ```
+
+The credentials secret also contains `postgres-user` and `postgres-database` keys.
 
 ## API Reference
 
@@ -133,109 +155,108 @@ psql -h localhost -U pgadmin -d appdb
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `version` | string | ✅ | PostgreSQL version (e.g., "16", "15") |
-| `instances` | int | ✅ | Number of replicas (1-10) |
-| `storage` | object | ✅ | Storage configuration |
-| `storage.size` | string | ✅ | e.g., "10Gi", "100Gi" |
-| `storage.storageClass` | string | | StorageClass for PVC |
-| `resources` | object | | CPU/memory requests and limits |
-| `backup` | object | | S3 backup configuration |
-| `backup.enabled` | bool | | Enable automated backups |
-| `backup.schedule` | string | | Cron schedule (default: "0 2 * * *") |
-| `backup.s3Bucket` | string | ✅ | S3 bucket for backups |
-| `backup.s3Region` | string | ✅ | AWS region |
-| `backup.retentionDays` | int | | Backup retention (default: 30) |
-| `monitoring` | object | | Prometheus monitoring config |
-| `monitoring.enabled` | bool | | Enable metrics exporter |
-| `pgConfig` | map[string]string | | PostgreSQL config overrides |
+| `version` | string | yes | PostgreSQL version such as `"16"` or `"15"` (two digits). |
+| `instances` | int32 | yes | Number of StatefulSet replicas, 1-10. |
+| `storage` | object | yes | Storage configuration. |
+| `storage.size` | string | yes | PVC size such as `10Gi`. |
+| `storage.storageClass` | string | no | StorageClass name; empty uses the cluster default. |
+| `resources` | object | no | CPU and memory requests/limits for the PostgreSQL container. |
+| `backup` | object | no | S3 backup configuration. |
+| `backup.enabled` | bool | no | Create the backup CronJob. |
+| `backup.schedule` | string | no | Cron schedule; defaults to `0 2 * * *`. |
+| `backup.s3Bucket` | string | yes when backup is set | S3 bucket for dumps. |
+| `backup.s3Region` | string | yes when backup is set | AWS region for the bucket. |
+| `backup.retentionDays` | int32 | no | Retention value in the API; not yet enforced. |
+| `monitoring` | object | no | Prometheus exporter sidecar configuration. |
+| `monitoring.enabled` | bool | no | Add the `postgres-exporter` sidecar. |
+| `monitoring.exporterResources` | object | no | Requests/limits for the exporter container. |
+| `pgConfig` | map[string]string | no | PostgreSQL configuration overrides (stored in the API; see limitations). |
+| `imagePullSecrets` | []string | no | Image pull secrets for private registries. |
 
-## Custom Metrics
+### Status
 
-The operator exposes the following Prometheus metrics on port `:8080`:
+| Field | Description |
+|-------|-------------|
+| `phase` | `Pending`, `Progressing`, `Running`, or other CRD-defined phase values. |
+| `readyInstances` | Ready StatefulSet replicas. |
+| `serviceEndpoint` | In-cluster service DNS name and port. |
+| `conditions` | Standard Kubernetes conditions. |
+| `observedGeneration` | Last observed resource generation. |
 
-| Metric | Type | Description |
-|--------|------|-------------|
-| `db_operator_postgres_clusters_total` | Gauge | Clusters by phase |
-| `db_operator_postgres_cluster_instances` | Gauge | Instances per cluster |
-| `db_operator_postgres_cluster_ready_instances` | Gauge | Ready instances per cluster |
-| `db_operator_postgres_cluster_storage_bytes` | Gauge | Requested storage per cluster |
-| `db_operator_reconcile_duration_seconds` | Histogram | Reconciliation latency |
-| `db_operator_reconcile_errors_total` | Counter | Reconciliation error count |
+## Monitoring
 
-## Monitoring Stack
+The operator serves controller-runtime metrics and health probes on ports `8080` and `8081`. Metric definitions for cluster counts, instance counts, storage, reconcile duration, and reconcile errors live in `internal/metrics/metrics.go`.
 
-Deploy Prometheus and Grafana for full observability:
+Deploy Prometheus and Grafana:
 
 ```bash
-# Install kube-prometheus-stack
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm install prometheus prometheus-community/kube-prometheus-stack
 
-# Apply alerting rules
 kubectl apply -f monitoring/prometheus-rules.yaml
-
-# Import dashboard
-# In Grafana: Create → Import → Copy monitoring/grafana-dashboard.json
 ```
 
-## CI/CD Pipeline
+Import `monitoring/grafana-dashboard.json` into Grafana. Because the custom metric definitions are not wired into the reconciler yet, alerts based on those metric names will stay inactive until the package is imported and the metrics are recorded.
 
-The GitHub Actions workflow (`.github/workflows/ci.yaml`):
+## CI/CD
 
-1. **Lint** — golangci-lint
-2. **Test** — unit tests with coverage
-3. **Build** — compile Go binary
-4. **Docker** — build and push multi-arch image
-5. **Helm Lint** — validate Helm chart
-6. **Trivy Scan** — container security scan
+The GitHub Actions workflow (`.github/workflows/ci.yaml`) runs:
+
+1. **Lint** with golangci-lint
+2. **Test** with `go vet` and `go test ./...`
+3. **Build** the Linux binary and upload it as an artifact
+4. **Docker** build and push on `main` (requires `DOCKER_USERNAME` and `DOCKER_PASSWORD`)
+5. **Helm lint** with `helm lint`
+6. **Trivy** scan on `main`
+
+The Docker push and Trivy jobs are skipped for pull requests.
 
 ## Makefile Targets
 
 ```bash
-make docker-build    # Build Docker image
-make kind-deploy     # Full deploy to kind cluster
-make helm-install    # Install via Helm
-make sample          # Apply sample CR
-make test            # Run tests
+make build          # Build the operator binary
+make test           # Run Go tests
+make lint           # Run golangci-lint
+make docker-build   # Build the Docker image
+make kind-deploy    # Create kind cluster, load image, deploy
+make helm-install   # Install the Helm chart
+make sample         # Apply the sample PostgresCluster
+make manifests      # Regenerate CRD manifests with controller-gen
 ```
 
 ## Project Structure
 
-```
-├── api/v1alpha1/              # CRD type definitions
+```text
+.
+├── api/v1alpha1/              # CRD Go types and scheme registration
 ├── config/
-│   ├── crd/                   # CRD YAML manifests
-│   ├── manager/               # Operator deployment
-│   ├── rbac/                  # RBAC configuration
-│   └── samples/               # Sample custom resources
+│   ├── crd/                   # PostgresCluster CRD manifest
+│   ├── manager/               # Operator Deployment
+│   ├── rbac/                  # ServiceAccount, roles, bindings
+│   └── samples/               # Sample PostgresCluster
 ├── controllers/               # Reconciliation logic
-├── deploy/argocd/            # ArgoCD application manifests
-├── helm/db-operator/         # Helm chart
+├── deploy/argocd/             # ArgoCD Applications
+├── helm/db-operator/          # Helm chart
 ├── internal/
-│   ├── backup/                # S3 backup integration
-│   ├── metrics/               # Custom Prometheus metrics
-│   └── postgres/              # PostgreSQL management
-├── monitoring/                # Prometheus rules + Grafana dashboard
-├── .github/workflows/        # CI/CD pipeline
-├── Dockerfile                 # Multi-stage build
-├── Makefile                   # Automation targets
-└── main.go                    # Entrypoint
+│   ├── backup/                # S3 backup helper library (not currently wired)
+│   ├── metrics/               # Prometheus metric definitions
+│   └── postgres/              # PostgreSQL SQL helper
+├── monitoring/                # Prometheus rules and Grafana dashboard
+├── .github/workflows/ci.yaml  # CI pipeline
+├── Dockerfile
+├── Makefile
+└── main.go
 ```
 
-## Roadmap
+## Limitations and Roadmap
 
-- [ ] Automated failover with Patroni or pgAutoFailover
-- [ ] Connection pooling with PgBouncer
-- [ ] Database monitoring via Grafana dashboard
-- [ ] Crossplane composition support
-- [ ] Backup restore from S3
-- [ ] TLS certificate management
-- [ ] Horizontal pod autoscaling for read replicas
+- No automated failover or streaming replication configuration; multiple replicas are separate PostgreSQL pods behind one service.
+- Backup retention is not enforced, and the backup CronJob requires AWS credentials and network access to S3.
+- `pgConfig` is accepted by the API but not rendered into `postgresql.conf`.
+- Custom metrics are defined but not yet recorded by the reconciler.
+- No Go unit tests are present yet.
+- Planned: Patroni/pgAutoFailover, PgBouncer, restore from S3, TLS, and horizontal read replicas.
 
 ## Author
 
-**Irfan Ali** — [irfanali.cloud@gmail.com](mailto:irfanali.cloud@gmail.com) — [github.com/irfanjat](https://github.com/irfanjat)
-
----
-
-*Built with Go, controller-runtime, and lots of ☕*
+Irfan Ali - [irfanali.cloud@gmail.com](mailto:irfanali.cloud@gmail.com) - [github.com/irfanjat](https://github.com/irfanjat)

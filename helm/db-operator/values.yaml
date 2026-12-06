@@ -37,8 +37,8 @@ ports:
 # Additional environment variables for the operator.
 extraEnv: []
 
-# Install CRDs alongside the operator.
-installCRDs: true
+# This chart does not template the CRD. Install config/crd/ with kubectl first.
+installCRDs: false
 
 # Node selector, tolerations, affinity for the operator pod.
 nodeSelector: {}

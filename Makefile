@@ -26,6 +26,7 @@ install: ## Install CRDs into cluster
 
 .PHONY: deploy
 deploy: install ## Deploy operator to cluster
+	kubectl create namespace db-operator-system --dry-run=client -o yaml | kubectl apply -f -
 	kubectl apply -f config/rbac/
 	kubectl apply -f config/manager/
 

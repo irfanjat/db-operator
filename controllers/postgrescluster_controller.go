@@ -323,19 +323,18 @@ func (r *PostgresClusterReconciler) reconcileBackupCronJob(ctx context.Context, 
 								Image:   defaultBackupImg,
 								Command: []string{"/bin/sh", "-c"},
 								Args: []string{fmt.Sprintf(
-									`PGPASSWORD=$(cat /etc/credentials/postgres-password) pg_dump -h %s -U pgadmin appdb | aws s3 cp - s3://%s/backups/$(date +%%Y-%%m-%%d-%%H%%M%%S).sql.gz`,
+									`PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h %s -U pgadmin appdb | aws s3 cp - s3://%s/backups/$(date +%%Y-%%m-%%d-%%H%%M%%S).sql`,
 									pg.Name, backup.S3Bucket,
 								)},
 								Env: []corev1.EnvVar{
 									{Name: "AWS_REGION", Value: backup.S3Region},
-								},
-								EnvFrom: []corev1.EnvFromSource{{
-									SecretRef: &corev1.SecretEnvSource{
-										LocalObjectReference: corev1.LocalObjectReference{
-											Name: fmt.Sprintf("%s-credentials", pg.Name),
+									{Name: "POSTGRES_PASSWORD", ValueFrom: &corev1.EnvVarSource{
+										SecretKeyRef: &corev1.SecretKeySelector{
+											LocalObjectReference: corev1.LocalObjectReference{Name: fmt.Sprintf("%s-credentials", pg.Name)},
+											Key:                  "postgres-password",
 										},
-									},
-								}},
+									}},
+								},
 							}},
 						},
 					},
