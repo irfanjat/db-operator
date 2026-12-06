@@ -1,4 +1,4 @@
-IMG ?= irfanjat/db-operator:latest
+IMG ?= ghcr.io/irfanjat/db-operator:latest
 KIND_CLUSTER ?= db-operator
 
 .PHONY: all

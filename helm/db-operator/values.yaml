@@ -3,7 +3,7 @@ replicaCount: 1
 
 # Operator image configuration.
 image:
-  repository: irfanjat/db-operator
+  repository: ghcr.io/irfanjat/db-operator
   tag: latest
   pullPolicy: Always
 

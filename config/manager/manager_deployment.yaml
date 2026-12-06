@@ -22,7 +22,7 @@ spec:
         runAsUser: 1000
       containers:
         - name: manager
-          image: irfanjat/db-operator:latest
+          image: ghcr.io/irfanjat/db-operator:latest
           imagePullPolicy: IfNotPresent
           args:
             - --leader-elect=true

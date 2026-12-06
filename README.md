@@ -85,7 +85,7 @@ kubectl apply -f config/rbac/
 kubectl apply -f config/manager/
 ```
 
-The manager deployment uses `irfanjat/db-operator:latest`. Build and load or push your own image if that tag is not available in your cluster.
+The manager deployment uses `ghcr.io/irfanjat/db-operator:latest`. Build and load or push your own image if that tag is not available in your cluster.
 
 ### Install with Helm
 
@@ -205,7 +205,7 @@ The GitHub Actions workflow (`.github/workflows/ci.yaml`) runs:
 1. **Lint** with golangci-lint
 2. **Test** with `go vet` and `go test ./...`
 3. **Build** the Linux binary and upload it as an artifact
-4. **Docker** build and push on `main` (requires `DOCKER_USERNAME` and `DOCKER_PASSWORD`)
+4. **Docker** build and push to GHCR on `main` using the workflow `GITHUB_TOKEN`
 5. **Helm lint** with `helm lint`
 6. **Trivy** scan on `main`
 
